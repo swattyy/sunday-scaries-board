@@ -41,10 +41,18 @@ jobs:
               assert n >= 200, '%s: only %d players' % (f, n)
               assert w == 15, '%s: schema is %d fields, expected 15' % (f, w)
               assert d.get('notes'), '%s: research notes missing' % f
-              top = sorted(d['players'], key=lambda r: -(r[5] or -999))[0]
-              assert top[5] > 100, '%s: VOR looks wrong at the top: %s' % (f, top)
-              print('ok %s: %d players, %d notes, top %s vor %+d'
-                    % (f, n, len(d['notes']), top[1], top[5]))
+              # ESPN's projection is rest-of-season once games start, so VOR
+              # shrinks every week; test its share of the best projection
+              # (0.43 to 0.65 all season) instead of a fixed VOR floor
+              head = d['players'][:30]
+              top = max(head, key=lambda r: r[5] or -999)
+              best = max((r[4] or 0) for r in head)
+              projected = sum(1 for r in head if (r[4] or 0) > 0)
+              assert projected >= 20, '%s: only %d of the top 30 have a projection' % (f, projected)
+              assert best > 0 and top[5] >= 0.3 * best, \
+                  '%s: VOR looks wrong at the top: %s vs best proj %s' % (f, top, best)
+              print('ok %s: %d players, %d notes, top %s vor %+d (best proj %d)'
+                    % (f, n, len(d['notes']), top[1], top[5], best))
           # QB replacement is QB24 on the superflex board but QB14 on the 1-QB
           # board, so superflex QB VOR must be strictly higher - catches a config swap
           qbvor = lambda d: max((r[5] or -999) for r in d['players'] if r[3] == 'QB')

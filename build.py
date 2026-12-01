@@ -15,6 +15,7 @@ extension/board_1qb.js, the offline fallback for 1-QB mode. In CI that folder
 does not exist and the step is skipped.
 """
 import json, re, os, sys, time, unicodedata, urllib.request
+from datetime import datetime
 
 UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/128.0 Safari/537.36')
@@ -187,34 +188,83 @@ def assemble(espn, fp, cfg):
     return out
 
 
+# --- sanity gate ---
+# ESPN's season projection (stat 102026) becomes a rest-of-season number once
+# games start, so every proj and VOR on the board shrinks week by week: the best
+# VOR on board_data.json fell from ~200 in late September to 89 entering week
+# 13. A fixed VOR floor therefore rejects real data mid-season. These checks
+# hold at any point in the season instead.
+MIN_PROJECTED = 20     # of the top 30 rows must carry an ESPN projection (27+ all season)
+MIN_VOR_SHARE = 0.30   # best VOR / best proj in the top 30 (0.43 to 0.65 all season)
+WEEKLY_KEEP = 0.40     # best VOR may fall to this share of the published board's per week
+
+
+def head_stats(players):
+    """Best VOR, best projection, and rows with a projection, over the top 30 rows."""
+    head = players[:30]
+    return (max((r[5] or 0) for r in head), max((r[4] or 0) for r in head),
+            sum(1 for r in head if (r[4] or 0) > 0))
+
+
+def gate(out, prev):
+    """Why `out` must not replace the published board `prev`, or None if it looks sane."""
+    if len(out) < 200:
+        return 'only %d players' % len(out)
+    if len(out[0]) != 15:
+        return 'schema is %d fields, expected 15' % len(out[0])
+    vor, proj, projected = head_stats(out)
+    # an empty or truncated ESPN pull leaves FantasyPros-only rows with proj 0
+    if projected < MIN_PROJECTED:
+        return 'only %d of the top 30 have an ESPN projection' % projected
+    # broken replacement levels or VOR math, whatever the projection scale
+    if vor < MIN_VOR_SHARE * proj:
+        return 'VOR looks wrong at the top: best VOR %d vs best proj %d' % (vor, proj)
+    # A rest-of-season projection shrinks by (weeks left - 1) / weeks left per
+    # week, so it keeps at least half its value each week until the last one.
+    # A faster drop means the source changed (e.g. a one-week projection).
+    # The allowance compounds per week since the published board last changed,
+    # so a long outage cannot lock real data out for good.
+    try:
+        prev_vor = head_stats(prev['players'])[0]
+        age = datetime.now() - datetime.strptime(prev['updated'], '%Y-%m-%dT%H:%M:%S')
+        days = max(age.days, 0)
+    except Exception:
+        return None                      # nothing usable is published yet
+    floor = prev_vor * WEEKLY_KEEP ** (days // 7 + 1)
+    if vor < floor:
+        return ('best VOR %d is under %d, the floor when the published board (best VOR %d) '
+                'last changed %d day(s) ago' % (vor, floor, prev_vor, days))
+    return None
+
+
+def load_published(dest):
+    try:
+        prev = json.load(open(dest, encoding='utf8'))
+    except Exception:
+        return None
+    return prev if isinstance(prev, dict) else None
+
+
 def publish(out, cfg, notes):
     payload = {'v': 1, 'updated': time.strftime('%Y-%m-%dT%H:%M:%S'), 'players': out}
     if notes:
         payload['notes'] = notes
+    dest = os.path.join(HERE, cfg['file'])
+    prev = load_published(dest)
 
     # sanity gate: never publish a board that would degrade what clients already have
-    if len(out) < 200:
-        sys.exit('%s: refusing to publish: only %d players' % (cfg['file'], len(out)))
-    if len(out[0]) != 15:
-        sys.exit('%s: refusing to publish: schema is %d fields, expected 15'
-                 % (cfg['file'], len(out[0])))
-    if not any(r[5] and r[5] > 100 for r in out[:30]):
-        sys.exit('%s: refusing to publish: VOR looks wrong at the top' % cfg['file'])
+    problem = gate(out, prev)
+    if problem:
+        sys.exit('%s: refusing to publish: %s' % (cfg['file'], problem))
 
     # The file is a single compact line, so git cannot tell a timestamp bump from a real
     # data change. Decide here instead: if the payload is identical apart from `updated`,
     # keep the old timestamp so the file is byte-identical and git sees nothing to commit.
-    dest = os.path.join(HERE, cfg['file'])
     changed = True
-    if os.path.exists(dest):
-        try:
-            prev = json.load(open(dest, encoding='utf8'))
-            if (prev.get('players') == payload['players']
-                    and prev.get('notes') == payload.get('notes')):
-                payload['updated'] = prev.get('updated', payload['updated'])
-                changed = False
-        except Exception:
-            pass
+    if (prev and prev.get('players') == payload['players']
+            and prev.get('notes') == payload.get('notes')):
+        payload['updated'] = prev.get('updated', payload['updated'])
+        changed = False
 
     json.dump(payload, open(dest, 'w'), separators=(',', ':'))
     print('%s: %d players, %d notes, updated %s (%s)'
