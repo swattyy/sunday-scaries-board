@@ -3,16 +3,20 @@
 Self-contained board builder for Draft Radar.
 
 Runs in GitHub Actions with no secrets: both sources are public.
-  - FantasyPros  -> expert consensus ranks/tiers (superflex + half-PPR positional)
-  - ESPN         -> 2026 season projections, converted to each board's scoring
+  - FantasyPros  -> expert consensus ranks/tiers (superflex, PPR and half-PPR cheatsheets)
+  - ESPN         -> 2026 projections (rest of season once games start), converted
+                    to each board's scoring
 
-Emits TWO boards, consumed by the extension depending on league type:
-  board_data.json  -> the Legacy League: 12-team, half-PPR, 4-pt pass TD, superflex (OP)
-  board_1qb.json   -> a generic ESPN default league: 12-team, full PPR, 1 QB, no OP
+Emits THREE boards, consumed by the extension depending on league type:
+  board_data.json      -> the Legacy League: 12-team, half-PPR, 4-pt pass TD, superflex (OP)
+  board_1qb.json       -> a generic ESPN default league: 12-team, full PPR, 1 QB, no OP
+  board_1qb_hppr.json  -> Legacy League scoring with 1-QB baselines, in case the OP slot goes
+
+A board replaces the published file only if it passes gate().
 
 When run locally (the extension/ folder exists next to repo/) it also bakes
-extension/board_1qb.js, the offline fallback for 1-QB mode. In CI that folder
-does not exist and the step is skipped.
+extension/board_1qb.js and extension/board_1qb_hppr.js, the offline fallbacks
+for the 1-QB modes. In CI that folder does not exist and the step is skipped.
 """
 import json, re, os, sys, time, unicodedata, urllib.request
 from datetime import datetime

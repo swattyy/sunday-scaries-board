@@ -2,7 +2,8 @@ name: refresh board
 
 on:
   schedule:
-    # 07:00 and 19:00 UTC = 1am and 1pm Mountain
+    # 07:00 and 19:00 UTC = midnight and noon MST, 1am and 1pm MDT
+    # (GitHub often starts scheduled runs late)
     - cron: '0 7,19 * * *'
   workflow_dispatch:        # trigger on demand from the Actions tab
 
