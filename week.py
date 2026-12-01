@@ -12,6 +12,7 @@ Emits week.json: {"week": N, "updated": ..., "players": [[eid, pos, posrank], ..
 
 Gracefully does nothing (keeps the old file) when weekly rankings are not
 published yet - e.g. during the offseason the pages hold draft content.
+Any page that fails or has no weekly data is listed in "skipped".
 """
 import json, os, sys, time
 from datetime import datetime, timezone
@@ -19,8 +20,9 @@ from build import get, norm, espn_players, POS, TEAM
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# weekly ranking pages per position bucket; flex covers RB/WR/TE
-PAGES = {'flex': 'half-point-ppr', 'qb': 'qb', 'k': 'k', 'dst': 'dst'}
+# weekly ranking pages per position bucket; flex covers RB/WR/TE. (The plain
+# half-point-ppr.php page is the draft board all season, never a weekly one.)
+PAGES = {'flex': 'half-point-ppr-flex', 'qb': 'qb', 'k': 'k', 'dst': 'dst'}
 
 
 def weekly(slug):
@@ -58,6 +60,7 @@ def main():
             continue
         if players is None:
             print('week.json: %s page has no weekly data (offseason?) - skipping' % slug)
+            skipped.append(slug)
             continue
         if not wk or not 1 <= wk <= 18:
             skipped.append(slug)
